@@ -1,0 +1,50 @@
+diff --git a/llama/server/CMakePresets.json b/llama/server/CMakePresets.json
+index b2a9afd..dfb01a8 100644
+--- a/llama/server/CMakePresets.json
++++ b/llama/server/CMakePresets.json
+@@ -76,7 +76,7 @@
+       "inherits": ["llama_cuda_v12_base"],
+       "binaryDir": "${sourceDir}/../../build/llama-server-cuda_v12",
+       "cacheVariables": {
+-        "CMAKE_CUDA_ARCHITECTURES": "50-virtual;52-virtual;60-virtual;61-virtual;70;75;80;86;89;90;90a;120"
++        "CMAKE_CUDA_ARCHITECTURES": "50-virtual;52-virtual;60;61;70;75;80;86;89;90;90a;120"
+       }
+     },
+     {
+diff --git a/scripts/build_windows.ps1 b/scripts/build_windows.ps1
+index 0b3c3b3..549b5c8 100644
+--- a/scripts/build_windows.ps1
++++ b/scripts/build_windows.ps1
+@@ -594,6 +594,15 @@ function cudaArm64ArchitectureArgs {
+     return @()
+ }
+ 
++function cudaArchitectureArgs {
++    if ($env:OLLAMA_CUDA_ARCHITECTURES) {
++        Write-Output "Overriding Windows CUDA architectures: $env:OLLAMA_CUDA_ARCHITECTURES"
++        return @("-DCMAKE_CUDA_ARCHITECTURES=$env:OLLAMA_CUDA_ARCHITECTURES")
++    }
++
++    return @()
++}
++
+ function cudaCommon {
+     param (
+         [string]$cudaMajorVer,
+@@ -610,9 +619,15 @@ function cudaCommon {
+     if ($cuda) {
+         # Build llama-server CUDA backend from upstream source
+         Write-Output "Building llama-server CUDA v$cudaMajorVer backend $cuda"
++        # OLLAMA_CUDA_ARCHITECTURES switches to the *_user_arch preset (no baked-in
++        # arch list) so the override isn't fighting the default preset's cacheVariables.
+         $preset = "llama_cuda_v$($cudaMajorVer)_windows"
++        $archArgs = cudaArchitectureArgs
++        if ($env:OLLAMA_CUDA_ARCHITECTURES) {
++            $preset = "llama_cuda_v$($cudaMajorVer)_user_arch"
++        }
+         $cudaToolsetArgs = cudaCMakeArgs $cuda
+-        $configureArgs = @("-S", "llama\server", "--preset", $preset) + $cudaToolsetArgs + @("--install-prefix", "$script:DIST_DIR")
++        $configureArgs = @("-S", "llama\server", "--preset", $preset) + $cudaToolsetArgs + $archArgs + @("--install-prefix", "$script:DIST_DIR")
+         & cmake @configureArgs
+         if ($LASTEXITCODE -ne 0) { exit($LASTEXITCODE)}
+         & cmake --build "build\llama-server-cuda_v$cudaMajorVer" --config Release --parallel $script:JOBS
