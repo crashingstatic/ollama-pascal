@@ -87,7 +87,8 @@ func (r *Gemma4Renderer) Render(messages []api.Message, tools []api.Tool, thinkV
 			sb.WriteString("<|turn>" + role + "\n")
 		}
 
-		if message.Role == "assistant" && message.Thinking != "" && i > lastUserIdx {
+		thinking := strings.TrimSpace(message.Thinking)
+		if message.Role == "assistant" && thinking != "" && i > lastUserIdx {
 			// Deliberately diverges from Google's published chat template, which
 			// re-serializes prior-turn thinking as
 			// '<|channel>thought\n' + thinking_text + '\n<channel|>' (a literal
@@ -99,8 +100,10 @@ func (r *Gemma4Renderer) Render(messages []api.Message, tools []api.Tool, thinkV
 			// https://github.com/ggml-org/llama.cpp/issues/28827, where trimming
 			// the thinking text and dropping the trailing newline (verified by
 			// the llama.cpp maintainer and the original reporter) resolves it.
+			// Whitespace-only thinking is skipped, since an empty block is the
+			// marker for thinking being off.
 			sb.WriteString("<|channel>thought\n")
-			sb.WriteString(strings.TrimSpace(message.Thinking))
+			sb.WriteString(thinking)
 			sb.WriteString("<channel|>")
 		}
 

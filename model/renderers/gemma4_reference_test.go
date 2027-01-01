@@ -914,6 +914,26 @@ func TestGemma4RendererMatchesReference(t *testing.T) {
 			skipJinja2: true,
 		},
 		{
+			// Whitespace-only thinking must not render an empty thought block, which
+			// is the marker for thinking being off.
+			name: "prior_turn_whitespace_only_thinking_is_dropped",
+			messages: []api.Message{
+				{Role: "user", Content: "List files"},
+				{Role: "assistant", Thinking: " \n\n", ToolCalls: []api.ToolCall{{
+					Function: api.ToolCallFunction{Name: "bash", Arguments: testArgs(map[string]any{"command": "ls"})},
+				}}},
+				{Role: "tool", ToolName: "bash", Content: "file1.txt"},
+			},
+			tools: bashRefTool(),
+			think: thinkTrue(),
+			expected: "<bos><|turn>system\n<|think|>\n" + bashDeclRef + "<turn|>\n" +
+				"<|turn>user\nList files<turn|>\n" +
+				"<|turn>model\n<|tool_call>call:bash{command:" + q + "ls" + q + "}<tool_call|>" +
+				"<|tool_response>response:bash{value:" + q + "file1.txt" + q + "}<tool_response|>" +
+				"<|channel>thought\n",
+			skipJinja2: true,
+		},
+		{
 			// Thinking content in assistant history should be stripped
 			name: "strip_thinking_history",
 			messages: []api.Message{
