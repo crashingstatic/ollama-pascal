@@ -426,7 +426,7 @@ func (t TensorType) BlockSize() uint64 {
 		tensorTypeIQ4_NL,
 		TensorTypeMXFP4:
 		return 32
-	case TensorTypeNVFP4:
+	case TensorTypeNVFP4, TensorTypeQ2_0:
 		return 64
 	case TensorTypeQ1_0:
 		return 128
@@ -509,6 +509,8 @@ func (t TensorType) TypeSize() uint64 {
 		return 4 + blockSize/2
 	case TensorTypeQ1_0:
 		return 2 + blockSize/8
+	case TensorTypeQ2_0:
+		return 2 + blockSize/4
 	case TensorTypePQ2_0:
 		// ggml_half scale + 2 bits/element: 2 + 128/4
 		return 2 + blockSize/4

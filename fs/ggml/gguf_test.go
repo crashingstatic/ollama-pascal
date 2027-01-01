@@ -3,6 +3,7 @@ package ggml
 import (
 	"bytes"
 	"encoding/binary"
+	"io"
 	"math/rand/v2"
 	"os"
 	"strings"
@@ -128,6 +129,72 @@ func TestWriteGGUF(t *testing.T) {
 			t.Error("Decode should reject GGUF files where tensor data extends beyond file size")
 		}
 	})
+}
+
+// Both GGUF readers keep their own copy of the ggml type table. Check that each
+// one can size the newer types, and that the two agree.
+func TestLowBitTensorTypesDecode(t *testing.T) {
+	tests := []struct {
+		tensorType TensorType
+		rowBytes   int64 // for a 256 element row
+	}{
+		{TensorTypeMXFP4, 136},
+		{TensorTypeNVFP4, 144},
+		{TensorTypeQ1_0, 36},
+		{TensorTypeQ2_0, 72},
+		{TensorTypePQ2_0, 68},
+		{TensorTypePTQ1_0, 56},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.tensorType.String(), func(t *testing.T) {
+			w, err := os.CreateTemp(t.TempDir(), "*.gguf")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer w.Close()
+
+			if err := WriteGGUF(w, KV{"general.architecture": "test"}, []*Tensor{{
+				Name:     "output.weight",
+				Kind:     uint32(tt.tensorType),
+				Shape:    []uint64{256, 2},
+				WriterTo: bytes.NewReader(make([]byte, 2*tt.rowBytes)),
+			}}); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := w.Seek(0, io.SeekStart); err != nil {
+				t.Fatal(err)
+			}
+			f, err := Decode(w, -1)
+			if err != nil {
+				t.Fatalf("Decode: %v", err)
+			}
+			if got := f.Tensors().Items()[0].Size(); got != uint64(2*tt.rowBytes) {
+				t.Errorf("ggml tensor size = %d, want %d", got, 2*tt.rowBytes)
+			}
+
+			g, err := fsgguf.Open(w.Name())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer g.Close()
+
+			info, r, err := g.TensorReader("output.weight")
+			if err != nil {
+				t.Fatalf("TensorReader: %v", err)
+			}
+			if got := info.NumBytes(); got != 2*tt.rowBytes {
+				t.Errorf("gguf tensor size = %d, want %d", got, 2*tt.rowBytes)
+			}
+			if n, err := io.Copy(io.Discard, r); err != nil || n != 2*tt.rowBytes {
+				t.Errorf("read %d bytes, err %v; want %d", n, err, 2*tt.rowBytes)
+			}
+			if got, want := info.Type.String(), strings.ToLower(tt.tensorType.String()); got != want {
+				t.Errorf("gguf type name = %q, want %q", got, want)
+			}
+		})
+	}
 }
 
 func TestDecodeRejectsMalformedGGUFMetadata(t *testing.T) {

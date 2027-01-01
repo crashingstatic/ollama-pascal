@@ -1,6 +1,9 @@
 package ggml
 
-import "testing"
+import (
+	"strconv"
+	"testing"
+)
 
 func TestFileTypeStringMatchesLlamaFType(t *testing.T) {
 	tests := []struct {
@@ -42,6 +45,7 @@ func TestFileTypeStringMatchesLlamaFType(t *testing.T) {
 		{38, "MXFP4_MOE"},
 		{39, "NVFP4"},
 		{40, "Q1_0"},
+		{41, "Q2_0"},
 		{FileTypeUnknown, "unknown"},
 	}
 
@@ -103,12 +107,44 @@ func TestTensorTypeStringMatchesGGMLType(t *testing.T) {
 		{39, "MXFP4"},
 		{40, "NVFP4"},
 		{41, "Q1_0"},
+		{42, "Q2_0"},
+		{142, "PQ2_0"},
+		{143, "PTQ1_0"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.want, func(t *testing.T) {
 			if got := tt.tt.String(); got != tt.want {
 				t.Fatalf("TensorType(%d).String() = %q, want %q", tt.tt, got, tt.want)
+			}
+		})
+	}
+}
+
+// ref: llama_ftype in PrismML-Eng/llama.cpp include/llama.h. File type and
+// tensor type numbering differ: 142 is a legacy PQ2_0 file type, not a new one.
+func TestPrismFileTypes(t *testing.T) {
+	tests := []struct {
+		ftype      FileType
+		want       string
+		tensorType TensorType
+	}{
+		{41, "Q2_0", TensorTypeQ2_0},
+		{141, "PQ2_0", TensorTypePQ2_0},
+		{142, "PQ2_0", TensorTypePQ2_0},
+		{143, "PTQ1_0", TensorTypePTQ1_0},
+	}
+
+	for _, tt := range tests {
+		t.Run(strconv.Itoa(int(tt.ftype)), func(t *testing.T) {
+			if got := tt.ftype.String(); got != tt.want {
+				t.Errorf("FileType(%d).String() = %q, want %q", tt.ftype, got, tt.want)
+			}
+			if got := tt.ftype.ToTensorType(); got != tt.tensorType {
+				t.Errorf("FileType(%d).ToTensorType() = %s, want %s", tt.ftype, got, tt.tensorType)
+			}
+			if !tt.ftype.ToTensorType().IsQuantized() {
+				t.Errorf("FileType(%d) should map to a quantized tensor type", tt.ftype)
 			}
 		})
 	}

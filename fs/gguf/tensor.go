@@ -144,6 +144,12 @@ const (
 	tensorTypeIQ4_NL_4_8
 	tensorTypeIQ4_NL_8_8
 
+	// unexported // unquantizable by ollama
+	tensorTypeMXFP4
+	tensorTypeNVFP4
+	tensorTypeQ1_0
+	tensorTypeQ2_0
+
 	// prism-ml ternary types (ggml ids 142/143 -- deliberately out of the
 	// contiguous mainline range to avoid colliding with future upstream
 	// additions). group-128 ternary, one fp16 scale per 128-element block.
@@ -217,6 +223,14 @@ func (tt TensorType) typeSize() int64 {
 		return tt.blockSize()/8 + tt.blockSize()/16 + tt.blockSize()/32
 	case TensorTypeBF16:
 		return 2
+	case tensorTypeMXFP4:
+		return 1 + tt.blockSize()/2
+	case tensorTypeNVFP4:
+		return 4 + tt.blockSize()/2
+	case tensorTypeQ1_0:
+		return 2 + tt.blockSize()/8
+	case tensorTypeQ2_0:
+		return 2 + tt.blockSize()/4
 	case TensorTypePQ2_0:
 		// ggml_half scale + 2 bits/element: 2 + 128/4
 		return 2 + tt.blockSize()/4
@@ -245,9 +259,12 @@ func (tt TensorType) blockSize() int64 {
 		TensorTypeQ5_1,
 		TensorTypeQ8_0,
 		TensorTypeQ8_1,
-		tensorTypeIQ4_NL:
+		tensorTypeIQ4_NL,
+		tensorTypeMXFP4:
 		return 32
-	case TensorTypePQ2_0, TensorTypePTQ1_0:
+	case tensorTypeNVFP4, tensorTypeQ2_0:
+		return 64
+	case tensorTypeQ1_0, TensorTypePQ2_0, TensorTypePTQ1_0:
 		return 128
 	default:
 		return 256
@@ -334,6 +351,14 @@ func (tt TensorType) String() string {
 		return "iq4_nl_4_8"
 	case tensorTypeIQ4_NL_8_8:
 		return "iq4_nl_8_8"
+	case tensorTypeMXFP4:
+		return "mxfp4"
+	case tensorTypeNVFP4:
+		return "nvfp4"
+	case tensorTypeQ1_0:
+		return "q1_0"
+	case tensorTypeQ2_0:
+		return "q2_0"
 	case TensorTypePQ2_0:
 		return "pq2_0"
 	case TensorTypePTQ1_0:
