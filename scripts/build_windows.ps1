@@ -594,10 +594,21 @@ function cudaArm64ArchitectureArgs {
     return @()
 }
 
+# OLLAMA_CUDA_ARCHITECTURES only applies to CUDA v12. CUDA v13 dropped Maxwell,
+# Pascal and Volta, so an override for those GPUs would fail the v13 configure
+# and stop the whole build. Messages use Write-Host because Write-Output would
+# become part of the returned cmake arguments.
 function cudaArchitectureArgs {
+    param (
+        [string]$cudaMajorVer
+    )
+
     if ($env:OLLAMA_CUDA_ARCHITECTURES) {
-        Write-Output "Overriding Windows CUDA architectures: $env:OLLAMA_CUDA_ARCHITECTURES"
-        return @("-DCMAKE_CUDA_ARCHITECTURES=$env:OLLAMA_CUDA_ARCHITECTURES")
+        if ($cudaMajorVer -eq "12") {
+            Write-Host "Overriding Windows CUDA v$cudaMajorVer architectures: $env:OLLAMA_CUDA_ARCHITECTURES"
+            return @("-DCMAKE_CUDA_ARCHITECTURES=$env:OLLAMA_CUDA_ARCHITECTURES")
+        }
+        Write-Host "Ignoring OLLAMA_CUDA_ARCHITECTURES for CUDA v$cudaMajorVer, it only applies to v12"
     }
 
     return @()
@@ -619,11 +630,11 @@ function cudaCommon {
     if ($cuda) {
         # Build llama-server CUDA backend from upstream source
         Write-Output "Building llama-server CUDA v$cudaMajorVer backend $cuda"
-        # OLLAMA_CUDA_ARCHITECTURES switches to the *_user_arch preset (no baked-in
-        # arch list) so the override isn't fighting the default preset's cacheVariables.
+        # An architecture override switches to the *_user_arch preset (no baked-in
+        # arch list) so it isn't fighting the default preset's cacheVariables.
         $preset = "llama_cuda_v$($cudaMajorVer)_windows"
-        $archArgs = cudaArchitectureArgs
-        if ($env:OLLAMA_CUDA_ARCHITECTURES) {
+        $archArgs = @(cudaArchitectureArgs $cudaMajorVer)
+        if ($archArgs.Count -gt 0) {
             $preset = "llama_cuda_v$($cudaMajorVer)_user_arch"
         }
         $cudaToolsetArgs = cudaCMakeArgs $cuda
