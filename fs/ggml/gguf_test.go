@@ -131,6 +131,49 @@ func TestWriteGGUF(t *testing.T) {
 	})
 }
 
+// llama.cpp reads prism.hadamard.* by exact name and treats a missing version
+// key as "no transform", so renaming these keys silently corrupts model output.
+func TestWriteGGUFPreservesPrismMetadata(t *testing.T) {
+	w, err := os.CreateTemp(t.TempDir(), "prism_*.gguf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+
+	if err := WriteGGUF(w, KV{
+		"general.architecture":        "qwen35",
+		"block_count":                 uint32(1),
+		"prism.hadamard.version":      uint32(1),
+		"prism.hadamard.sign_mode":    "explicit",
+		"prism.hadamard.sign_values":  []int32{1, -1},
+		"prism.hadamard.weight_names": []string{"output.weight"},
+	}, []*Tensor{
+		{Name: "output.weight", Kind: uint32(TensorTypePQ2_0), Shape: []uint64{128, 1}, WriterTo: bytes.NewReader(make([]byte, 34))},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := w.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	f, err := Decode(w, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if diff := cmp.Diff(KV{
+		"general.architecture":        "qwen35",
+		"general.parameter_count":     uint64(128),
+		"qwen35.block_count":          uint32(1),
+		"prism.hadamard.version":      uint32(1),
+		"prism.hadamard.sign_mode":    "explicit",
+		"prism.hadamard.sign_values":  &array[int32]{size: 2, values: []int32{1, -1}},
+		"prism.hadamard.weight_names": &array[string]{size: 1, values: []string{"output.weight"}},
+	}, f.KV(), cmp.AllowUnexported(array[int32]{}, array[string]{})); diff != "" {
+		t.Errorf("Mismatch (-want +got):\n%s", diff)
+	}
+}
+
 // Both GGUF readers keep their own copy of the ggml type table. Check that each
 // one can size the newer types, and that the two agree.
 func TestLowBitTensorTypesDecode(t *testing.T) {

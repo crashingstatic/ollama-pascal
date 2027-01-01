@@ -446,6 +446,60 @@ func TestBaseLayerTensorsReadsAllSplitGGUFShards(t *testing.T) {
 	}
 }
 
+func TestCopySplitLayerPreservesPrismMetadata(t *testing.T) {
+	t.Setenv("OLLAMA_MODELS", t.TempDir())
+
+	shard := func(no uint32, name string) string {
+		_, digest := createBinFile(t, ggml.KV{
+			"general.architecture":        "qwen35",
+			"general.file_type":           uint32(141),
+			"qwen35.split.no":             no,
+			"qwen35.split.count":          uint32(2),
+			"qwen35.split.tensors.count":  int32(2),
+			"prism.hadamard.version":      uint32(1),
+			"prism.hadamard.weight_names": []string{"blk.0.attn_q.weight"},
+		}, []*ggml.Tensor{{
+			Name:     name,
+			Kind:     uint32(ggml.TensorTypePQ2_0),
+			Shape:    []uint64{128},
+			WriterTo: bytes.NewReader(make([]byte, 34)),
+		}})
+		return digest
+	}
+
+	baseLayers, err := convertModelFromFiles(map[string]string{
+		"model-00001-of-00002.gguf": shard(0, "blk.0.attn_q.weight"),
+		"model-00002-of-00002.gguf": shard(1, "v.blk.0.attn_q.weight"),
+	}, nil, false, func(api.ProgressResponse) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := len(baseLayers), 1; got != want {
+		t.Fatalf("base layers = %d, want %d", got, want)
+	}
+
+	layer, err := copySplitLayerPreservingTensors(baseLayers[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	kv := layer.GGML.KV()
+	for _, key := range []string{"prism.hadamard.version", "prism.hadamard.weight_names"} {
+		if _, ok := kv[key]; !ok {
+			t.Errorf("missing %q after split copy", key)
+		}
+		if _, ok := kv["qwen35."+key]; ok {
+			t.Errorf("%q was renamed to %q", key, "qwen35."+key)
+		}
+	}
+	if got, want := kv.FileType().String(), "PQ2_0"; got != want {
+		t.Errorf("file type = %q, want %q", got, want)
+	}
+	if got, want := len(layer.GGML.Tensors().Items()), 2; got != want {
+		t.Errorf("tensors = %d, want %d", got, want)
+	}
+}
+
 func TestCreateModelAddsDefaultLlavaProjectorType(t *testing.T) {
 	t.Setenv("OLLAMA_MODELS", t.TempDir())
 

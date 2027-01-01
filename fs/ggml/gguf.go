@@ -690,6 +690,7 @@ func ggufWriteKV(ws io.WriteSeeker, arch, k string, v any) error {
 	if !strings.HasPrefix(k, arch+".") &&
 		!strings.HasPrefix(k, "general.") &&
 		!strings.HasPrefix(k, "adapter.") &&
+		!strings.HasPrefix(k, "prism.") && // read by exact name in llama.cpp
 		!strings.HasPrefix(k, "tokenizer.") {
 		k = arch + "." + k
 	}
