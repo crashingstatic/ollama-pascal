@@ -883,13 +883,35 @@ func TestGemma4RendererMatchesReference(t *testing.T) {
 			think: thinkTrue(),
 			expected: "<bos><|turn>system\n<|think|>\nYou are a coding assistant." + bashDeclRef + readDeclRef + "<turn|>\n" +
 				"<|turn>user\nList files, then read config.<turn|>\n" +
-				"<|turn>model\n<|channel>thought\nNeed the directory listing before reading the config.\n<channel|>" +
+				"<|turn>model\n<|channel>thought\nNeed the directory listing before reading the config.<channel|>" +
 				"<|tool_call>call:bash{command:" + q + "ls -la" + q + "}<tool_call|>" +
 				"<|tool_call>call:read{path:" + q + "config.json" + q + "}<tool_call|>" +
 				"<|tool_response>response:read{value:" + q + `{"debug": true}` + q + "}<tool_response|>" +
 				"<|tool_response>response:bash{value:" + q + "config.json\nmain.go" + q + "}<tool_response|>" +
 				"Config loaded.<turn|>\n" +
 				"<|turn>model\n",
+			// The template injects a newline before <channel|>; see Gemma4Renderer.Render.
+			skipJinja2: true,
+		},
+		{
+			// Prior-turn thinking is trimmed on both sides, but inner newlines stay.
+			name: "prior_turn_thinking_is_trimmed",
+			messages: []api.Message{
+				{Role: "user", Content: "List files"},
+				{Role: "assistant", Thinking: "\n First line.\nUse bash. \n\n", ToolCalls: []api.ToolCall{{
+					Function: api.ToolCallFunction{Name: "bash", Arguments: testArgs(map[string]any{"command": "ls"})},
+				}}},
+				{Role: "tool", ToolName: "bash", Content: "file1.txt"},
+			},
+			tools: bashRefTool(),
+			think: thinkTrue(),
+			expected: "<bos><|turn>system\n<|think|>\n" + bashDeclRef + "<turn|>\n" +
+				"<|turn>user\nList files<turn|>\n" +
+				"<|turn>model\n<|channel>thought\nFirst line.\nUse bash.<channel|>" +
+				"<|tool_call>call:bash{command:" + q + "ls" + q + "}<tool_call|>" +
+				"<|tool_response>response:bash{value:" + q + "file1.txt" + q + "}<tool_response|>" +
+				"<|channel>thought\n",
+			skipJinja2: true,
 		},
 		{
 			// Thinking content in assistant history should be stripped
@@ -1696,16 +1718,6 @@ func TestGemma4RendererMatchesJinja2ExpandedParity(t *testing.T) {
 			},
 		},
 		{
-			name: "thinking_field_on_pending_tool_call",
-			messages: []api.Message{
-				{Role: "user", Content: "List files"},
-				{Role: "assistant", Content: "Let me check.", Thinking: "I should use bash", ToolCalls: []api.ToolCall{{
-					Function: api.ToolCallFunction{Name: "bash", Arguments: testArgs(map[string]any{"command": "ls"})},
-				}}},
-			},
-			tools: bashRefTool(),
-		},
-		{
 			name: "thinking_field_ignored_before_later_user",
 			messages: []api.Message{
 				{Role: "user", Content: "List files"},
@@ -1749,18 +1761,6 @@ func TestGemma4RendererMatchesJinja2ExpandedParity(t *testing.T) {
 				{Role: "user", Content: "Next"},
 			},
 			tools: bashSmallTool(),
-		},
-		{
-			name: "thinking_enabled_with_pending_tool_call",
-			messages: []api.Message{
-				{Role: "system", Content: "You are helpful."},
-				{Role: "user", Content: "List files"},
-				{Role: "assistant", Thinking: "Use bash", ToolCalls: []api.ToolCall{{
-					Function: api.ToolCallFunction{Name: "bash", Arguments: testArgs(map[string]any{"command": "ls"})},
-				}}},
-			},
-			tools: bashSmallTool(),
-			think: thinkTrue(),
 		},
 		{
 			name: "array_items_object_with_required",
@@ -1859,6 +1859,7 @@ func TestGemma4RendererKnownJinja2Differences(t *testing.T) {
 		name           string
 		messages       []api.Message
 		tools          []api.Tool
+		think          *api.ThinkValue
 		wantJinjaFrag  string
 		wantRenderFrag string
 	}{
@@ -1907,15 +1908,41 @@ func TestGemma4RendererKnownJinja2Differences(t *testing.T) {
 			wantJinjaFrag:  `response:read{value:<|"|>payload<|"|>}`,
 			wantRenderFrag: `response:unknown{value:<|"|>payload<|"|>}`,
 		},
+		{
+			name: "thinking_field_on_pending_tool_call",
+			messages: []api.Message{
+				{Role: "user", Content: "List files"},
+				{Role: "assistant", Content: "Let me check.", Thinking: "I should use bash", ToolCalls: []api.ToolCall{{
+					Function: api.ToolCallFunction{Name: "bash", Arguments: testArgs(map[string]any{"command": "ls"})},
+				}}},
+			},
+			tools:          bashRefTool(),
+			wantJinjaFrag:  "<|channel>thought\nI should use bash\n<channel|>",
+			wantRenderFrag: "<|channel>thought\nI should use bash<channel|>",
+		},
+		{
+			name: "thinking_enabled_with_pending_tool_call",
+			messages: []api.Message{
+				{Role: "system", Content: "You are helpful."},
+				{Role: "user", Content: "List files"},
+				{Role: "assistant", Thinking: "Use bash", ToolCalls: []api.ToolCall{{
+					Function: api.ToolCallFunction{Name: "bash", Arguments: testArgs(map[string]any{"command": "ls"})},
+				}}},
+			},
+			tools:          bashSmallTool(),
+			think:          thinkTrue(),
+			wantJinjaFrag:  "<|channel>thought\nUse bash\n<channel|>",
+			wantRenderFrag: "<|channel>thought\nUse bash<channel|>",
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			renderer := &Gemma4Renderer{useImgTags: RenderImgTags}
-			got, err := renderer.Render(tt.messages, tt.tools, nil)
+			got, err := renderer.Render(tt.messages, tt.tools, tt.think)
 			assert.NoError(t, err)
 
-			jinja2Output := renderWithJinja2(t, tt.messages, tt.tools, nil)
+			jinja2Output := renderWithJinja2(t, tt.messages, tt.tools, tt.think)
 			assert.NotEqual(t, jinja2Output, got, "case no longer differs from Jinja2 output")
 			assert.Contains(t, jinja2Output, tt.wantJinjaFrag)
 			assert.Contains(t, got, tt.wantRenderFrag)
